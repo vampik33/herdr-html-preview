@@ -17,9 +17,14 @@ const DROP = [
 ];
 
 function withoutComments(html) {
-  // A comment opener inside a closed script/style block belongs to that block.
-  const open = /<!--|<(script|style)(?=[\t\n\f\r />])/gi;
-  const ends = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
+  // A comment opener inside a closed script/style/title/textarea block belongs to that block.
+  const open = /<!--|<(script|style|title|textarea)(?=[\t\n\f\r />])/gi;
+  const ends = {
+    script: /<\/script\s*>/gi,
+    style: /<\/style\s*>/gi,
+    title: /<\/title\s*>/gi,
+    textarea: /<\/textarea\s*>/gi,
+  };
   let out = "", from = 0, match;
   while ((match = open.exec(html))) {
     if (match[1]) {

@@ -29,6 +29,14 @@ test("renderable keeps page content after comment markers in scripts and styles"
   assert.equal(renderable('<head><script>const text = "<!--";</script></head>' + body), body);
 });
 
+test("renderable keeps page content after comment markers in titles and textareas", () => {
+  const body = "<p>Body</p>";
+  assert.equal(renderable("<head><title>a <!-- b</title></head>" + body), body);
+  assert.equal(renderable("<title>a <!-- b</title>" + body), "<title>a <!-- b</title>" + body);
+  assert.equal(renderable("<textarea><!--</textarea>" + body), "<textarea><!--</textarea>" + body);
+  assert.equal(renderable('<TEXTAREA rows="2"><!--</textarea >' + body), '<TEXTAREA rows="2"><!--</textarea >' + body);
+});
+
 test("renderable ignores apparent script and style tags in a real comment", () => {
   assert.equal(renderable("<!-- <script> <style> --><p>Body</p>"), "<p>Body</p>");
 });
@@ -52,12 +60,17 @@ test("renderable keeps custom elements whose names start like hidden tags", () =
 
 // Pieces that make up nasty markup: tag fragments, case changes, unclosed and nested tags.
 const piece = fc.constantFrom("<", ">", "/", "!", "--", "<!--", "-->", "script", "SCRIPT", "style", "head", "template",
-  "noscript", "<script>", "</script>", "<style>", "</style >", "<head>", "</head>", "<p>", "</p>", "<header>", " ", "a", "\n", "=\"x\"");
+  "noscript", "<script>", "</script>", "<style>", "</style >", "<head>", "</head>", "<p>", "</p>", "<header>", "<title>", "</title>", "<textarea>", "</textarea>", " ", "a", "\n", "=\"x\"");
 const markup = fc.array(fc.oneof(piece, fc.string()), { maxLength: 30 }).map(a => a.join(""));
-const hidden = /<(script|style|template|noscript|head)(?=[\t\n\f\r />]|$)|<!--/i;
+const hidden = /<(script|style|template|noscript|head)(?=[\t\n\f\r />]|$)/i;
+// A closed title or textarea holds text only, as in a browser: a "<!--" in it opens nothing.
+const textOnly = /<(title|textarea)(?=[\t\n\f\r />])[\s\S]*?<\/\1\s*>/gi;
 
 test("property: renderable's output opens no hidden element and no comment", () => {
-  fc.assert(fc.property(markup, html => !hidden.test(renderable(html))), { numRuns: 5000 });
+  fc.assert(fc.property(markup, html => {
+    const out = renderable(html);
+    return !hidden.test(out) && !out.replace(textOnly, "").includes("<!--");
+  }), { numRuns: 5000 });
 });
 
 test("property: renderable is idempotent", () => {
