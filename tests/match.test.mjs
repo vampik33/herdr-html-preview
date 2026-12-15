@@ -22,6 +22,21 @@ test("renderable drops an unclosed script or comment to the end", () => {
   assert.equal(renderable("<p>a</p><!-- <p>b</p>"), "<p>a</p>");
 });
 
+test("renderable keeps page content after comment markers in scripts and styles", () => {
+  const body = "<p>Body</p>";
+  assert.equal(renderable('<script>const text = "<!--";</script>' + body), body);
+  assert.equal(renderable('<style>p::before { content: "<!--"; }</style>' + body), body);
+  assert.equal(renderable('<head><script>const text = "<!--";</script></head>' + body), body);
+});
+
+test("renderable ignores apparent script and style tags in a real comment", () => {
+  assert.equal(renderable("<!-- <script> <style> --><p>Body</p>"), "<p>Body</p>");
+});
+
+test("renderable keeps page content after a template with literal script markup in a textarea", () => {
+  assert.equal(renderable("<template><textarea><script></textarea></template><p>Body</p>"), "<p>Body</p>");
+});
+
 test("renderable can't splice a new tag together from what it removes", () => {
   assert.equal(renderable("<scr<script></script>ipt>alert(1)</script>"), "");
   assert.equal(renderable("<sty<!-- -->le>p{}</style><p>x</p>"), "<p>x</p>");
