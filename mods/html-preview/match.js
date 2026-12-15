@@ -13,8 +13,8 @@ export function isHtml(file) {
 // when unclosed), until nothing changes: a removal can't splice a new tag together.
 const DROP = [
   /<!--[\s\S]*?(?:-->|$)/g,
-  /<head\b[^>]*>?[\s\S]*?(?:<\/head\s*>|$)/gi,
-  /<(script|style|template|noscript)\b[^>]*>?[\s\S]*?(?:<\/\1\s*>|$)/gi,
+  /<head(?=[\t\n\f\r />]|$)[^>]*>?[\s\S]*?(?:<\/head\s*>|$)/gi,
+  /<(script|style|template|noscript)(?=[\t\n\f\r />]|$)[^>]*>?[\s\S]*?(?:<\/\1\s*>|$)/gi,
 ];
 export function renderable(html) {
   let out = html, prev;
