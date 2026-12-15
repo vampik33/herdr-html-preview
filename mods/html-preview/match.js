@@ -10,11 +10,20 @@ export function isHtml(file) {
 
 // The HTML TextView gets: no CSS, no scripts, so what they hold would show as text. Removes
 // comments, <head>, and <script>/<style>/<template>/<noscript> with their content (to the end
-// when unclosed), until nothing changes: a removal can't splice a new tag together.
-const DROP = [
-  /<head(?=[\t\n\f\r />]|$)[^>]*>?[\s\S]*?(?:<\/head\s*>|$)/gi,
-  /<(script|style|template|noscript)(?=[\t\n\f\r />]|$)[^>]*>?[\s\S]*?(?:<\/\1\s*>|$)/gi,
-];
+// when unclosed), until nothing changes: a removal can't splice a new tag together. A closed
+// <title> or <textarea> holds text, as in a browser, so nothing in it is removed.
+const DROP = Object.fromEntries(["head", "script", "style", "template", "noscript"].map(tag =>
+  [tag, new RegExp(`<${tag}(?=[\\t\\n\\f\\r />]|$)[^>]*>?[\\s\\S]*?(?:<\\/${tag}\\s*>|$)`, "iy")]));
+
+// After `open` found the start of a block in `html`, moves it past the block's closing tag.
+// A tag with no closing tag left is set to null in `ends`, so it isn't rescanned to the end.
+function skipClosed(html, open, ends, tag) {
+  const end = ends[tag];
+  if (!end) return;
+  end.lastIndex = open.lastIndex;
+  if (end.test(html)) open.lastIndex = end.lastIndex;
+  else ends[tag] = null;
+}
 
 function withoutComments(html) {
   // A comment opener inside a closed script/style/title/textarea block belongs to that block.
@@ -28,12 +37,7 @@ function withoutComments(html) {
   let out = "", from = 0, match;
   while ((match = open.exec(html))) {
     if (match[1]) {
-      const tag = match[1].toLowerCase(), end = ends[tag];
-      if (end) {
-        end.lastIndex = open.lastIndex;
-        if (end.test(html)) open.lastIndex = end.lastIndex;
-        else ends[tag] = null; // No more closing tags of this kind; don't rescan to EOF.
-      }
+      skipClosed(html, open, ends, match[1].toLowerCase());
       continue;
     }
     out += html.slice(from, match.index);
@@ -44,12 +48,31 @@ function withoutComments(html) {
   return out + html.slice(from);
 }
 
+// Removes the DROP elements in page order, skipping a closed title or textarea whole.
+function withoutHidden(html) {
+  const open = /<(head|script|style|template|noscript|title|textarea)(?=[\t\n\f\r />]|$)/gi;
+  const ends = { title: /<\/title\s*>/gi, textarea: /<\/textarea\s*>/gi };
+  let out = "", from = 0, match;
+  while ((match = open.exec(html))) {
+    const tag = match[1].toLowerCase();
+    if (tag in ends) {
+      skipClosed(html, open, ends, tag);
+      continue;
+    }
+    const drop = DROP[tag];
+    drop.lastIndex = match.index;
+    drop.test(html); // Always matches: it ends at the closing tag or at the end.
+    out += html.slice(from, match.index);
+    open.lastIndex = from = drop.lastIndex;
+  }
+  return out + html.slice(from);
+}
+
 export function renderable(html) {
   let out = html, prev;
   do {
     prev = out;
-    out = withoutComments(out);
-    for (const re of DROP) out = out.replace(re, "");
+    out = withoutHidden(withoutComments(out));
   } while (out !== prev);
   return out;
 }

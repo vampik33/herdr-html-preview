@@ -37,6 +37,18 @@ test("renderable keeps page content after comment markers in titles and textarea
   assert.equal(renderable('<TEXTAREA rows="2"><!--</textarea >' + body), '<TEXTAREA rows="2"><!--</textarea >' + body);
 });
 
+test("renderable keeps hidden-element tags written inside a title or textarea", () => {
+  const body = "<p>Body</p>";
+  for (const inner of ["<script>", "<style>", "<head>", "<template>", "<noscript>", "<script>x</script>"]) {
+    for (const tag of ["textarea", "title"]) {
+      const html = `<${tag}>${inner}</${tag}>${body}`;
+      assert.equal(renderable(html), html);
+    }
+  }
+  assert.equal(renderable("<textarea>a</textarea><script>x</script>" + body), "<textarea>a</textarea>" + body);
+  assert.equal(renderable("<p>a</p><textarea><script>x"), "<p>a</p><textarea>");
+});
+
 test("renderable ignores apparent script and style tags in a real comment", () => {
   assert.equal(renderable("<!-- <script> <style> --><p>Body</p>"), "<p>Body</p>");
 });
@@ -62,15 +74,56 @@ test("renderable keeps custom elements whose names start like hidden tags", () =
 const piece = fc.constantFrom("<", ">", "/", "!", "--", "<!--", "-->", "script", "SCRIPT", "style", "head", "template",
   "noscript", "<script>", "</script>", "<style>", "</style >", "<head>", "</head>", "<p>", "</p>", "<header>", "<title>", "</title>", "<textarea>", "</textarea>", " ", "a", "\n", "=\"x\"");
 const markup = fc.array(fc.oneof(piece, fc.string()), { maxLength: 30 }).map(a => a.join(""));
-const hidden = /<(script|style|template|noscript|head)(?=[\t\n\f\r />]|$)/i;
-// A closed title or textarea holds text only, as in a browser: a "<!--" in it opens nothing.
+const hidden = /<(script|style|template|noscript|head)(?=[\t\n\f\r />]|$)|<!--/i;
+// A closed title or textarea holds text only, as in a browser: nothing in it opens an element or a comment.
 const textOnly = /<(title|textarea)(?=[\t\n\f\r />])[\s\S]*?<\/\1\s*>/gi;
 
 test("property: renderable's output opens no hidden element and no comment", () => {
-  fc.assert(fc.property(markup, html => {
-    const out = renderable(html);
-    return !hidden.test(out) && !out.replace(textOnly, "").includes("<!--");
-  }), { numRuns: 5000 });
+  fc.assert(fc.property(markup, html => !hidden.test(renderable(html).replace(textOnly, ""))), { numRuns: 5000 });
+});
+
+// renderable before title and textarea were kept: the oracle for markup that has neither.
+const OLD_DROP = [
+  /<head(?=[\t\n\f\r />]|$)[^>]*>?[\s\S]*?(?:<\/head\s*>|$)/gi,
+  /<(script|style|template|noscript)(?=[\t\n\f\r />]|$)[^>]*>?[\s\S]*?(?:<\/\1\s*>|$)/gi,
+];
+
+function oldWithoutComments(html) {
+  // A comment opener inside a closed script/style block belongs to that block.
+  const open = /<!--|<(script|style)(?=[\t\n\f\r />])/gi;
+  const ends = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
+  let out = "", from = 0, match;
+  while ((match = open.exec(html))) {
+    if (match[1]) {
+      const tag = match[1].toLowerCase(), end = ends[tag];
+      if (end) {
+        end.lastIndex = open.lastIndex;
+        if (end.test(html)) open.lastIndex = end.lastIndex;
+        else ends[tag] = null; // No more closing tags of this kind; don't rescan to EOF.
+      }
+      continue;
+    }
+    out += html.slice(from, match.index);
+    const end = html.indexOf("-->", open.lastIndex);
+    if (end === -1) return out;
+    open.lastIndex = from = end + 3;
+  }
+  return out + html.slice(from);
+}
+
+function oldRenderable(html) {
+  let out = html, prev;
+  do {
+    prev = out;
+    out = oldWithoutComments(out);
+    for (const re of OLD_DROP) out = out.replace(re, "");
+  } while (out !== prev);
+  return out;
+}
+
+test("property: without a title or textarea, renderable matches the old implementation", () => {
+  const plain = markup.filter(html => !/<(title|textarea)/i.test(html));
+  fc.assert(fc.property(plain, html => renderable(html) === oldRenderable(html)), { numRuns: 5000 });
 });
 
 test("property: renderable is idempotent", () => {
