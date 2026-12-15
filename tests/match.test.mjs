@@ -27,11 +27,19 @@ test("renderable can't splice a new tag together from what it removes", () => {
   assert.equal(renderable("<sty<!-- -->le>p{}</style><p>x</p>"), "<p>x</p>");
 });
 
+test("renderable keeps custom elements whose names start like hidden tags", () => {
+  for (const tag of ["head-banner", "style-picker", "script-example", "template-card", "noscript-info"]) {
+    const html = `<${tag}>Example</${tag}><p>Body</p>`;
+    assert.equal(renderable(html), html);
+  }
+  assert.equal(renderable("<p>Body</p><head"), "<p>Body</p>");
+});
+
 // Pieces that make up nasty markup: tag fragments, case changes, unclosed and nested tags.
 const piece = fc.constantFrom("<", ">", "/", "!", "--", "<!--", "-->", "script", "SCRIPT", "style", "head", "template",
   "noscript", "<script>", "</script>", "<style>", "</style >", "<head>", "</head>", "<p>", "</p>", "<header>", " ", "a", "\n", "=\"x\"");
 const markup = fc.array(fc.oneof(piece, fc.string()), { maxLength: 30 }).map(a => a.join(""));
-const hidden = /<(script|style|template|noscript|head)\b|<!--/i;
+const hidden = /<(script|style|template|noscript|head)(?=[\t\n\f\r />]|$)|<!--/i;
 
 test("property: renderable's output opens no hidden element and no comment", () => {
   fc.assert(fc.property(markup, html => !hidden.test(renderable(html))), { numRuns: 5000 });
