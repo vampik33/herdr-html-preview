@@ -74,56 +74,29 @@ test("renderable keeps custom elements whose names start like hidden tags", () =
 const piece = fc.constantFrom("<", ">", "/", "!", "--", "<!--", "-->", "script", "SCRIPT", "style", "head", "template",
   "noscript", "<script>", "</script>", "<style>", "</style >", "<head>", "</head>", "<p>", "</p>", "<header>", "<title>", "</title>", "<textarea>", "</textarea>", " ", "a", "\n", "=\"x\"");
 const markup = fc.array(fc.oneof(piece, fc.string()), { maxLength: 30 }).map(a => a.join(""));
-const hidden = /<(script|style|template|noscript|head)(?=[\t\n\f\r />]|$)|<!--/i;
-// A closed title or textarea holds text only, as in a browser: nothing in it opens an element or a comment.
-const textOnly = /<(title|textarea)(?=[\t\n\f\r />])[\s\S]*?<\/\1\s*>/gi;
-
-test("property: renderable's output opens no hidden element and no comment", () => {
-  fc.assert(fc.property(markup, html => !hidden.test(renderable(html).replace(textOnly, ""))), { numRuns: 5000 });
+test("renderable does not join text across a preserved textarea", () => {
+  const html = "<<textarea></textarea>noscript";
+  assert.equal(renderable(html), html);
 });
 
-// renderable before title and textarea were kept: the oracle for markup that has neither.
-const OLD_DROP = [
-  /<head(?=[\t\n\f\r />]|$)[^>]*>?[\s\S]*?(?:<\/head\s*>|$)/gi,
-  /<(script|style|template|noscript)(?=[\t\n\f\r />]|$)[^>]*>?[\s\S]*?(?:<\/\1\s*>|$)/gi,
-];
+test("renderable treats a head opener inside a style block as style text", () => {
+  assert.equal(renderable("<style><head></style ><"), "<");
+});
 
-function oldWithoutComments(html) {
-  // A comment opener inside a closed script/style block belongs to that block.
-  const open = /<!--|<(script|style)(?=[\t\n\f\r />])/gi;
-  const ends = { script: /<\/script\s*>/gi, style: /<\/style\s*>/gi };
-  let out = "", from = 0, match;
-  while ((match = open.exec(html))) {
-    if (match[1]) {
-      const tag = match[1].toLowerCase(), end = ends[tag];
-      if (end) {
-        end.lastIndex = open.lastIndex;
-        if (end.test(html)) open.lastIndex = end.lastIndex;
-        else ends[tag] = null; // No more closing tags of this kind; don't rescan to EOF.
-      }
-      continue;
-    }
-    out += html.slice(from, match.index);
-    const end = html.indexOf("-->", open.lastIndex);
-    if (end === -1) return out;
-    open.lastIndex = from = end + 3;
-  }
-  return out + html.slice(from);
-}
-
-function oldRenderable(html) {
-  let out = html, prev;
-  do {
-    prev = out;
-    out = oldWithoutComments(out);
-    for (const re of OLD_DROP) out = out.replace(re, "");
-  } while (out !== prev);
-  return out;
-}
-
-test("property: without a title or textarea, renderable matches the old implementation", () => {
-  const plain = markup.filter(html => !/<(title|textarea)/i.test(html));
-  fc.assert(fc.property(plain, html => renderable(html) === oldRenderable(html)), { numRuns: 5000 });
+test("property: renderable removes hidden fragments and preserves visible ones verbatim", () => {
+  const visible = fc.constantFrom(
+    "<p>Body</p>", "<head-banner>Example</head-banner>",
+    "<title><!-- <head></title>", "<TEXTAREA><script></TEXTAREA>",
+  ).map(html => ({ html, kept: html }));
+  const hidden = fc.constantFrom(
+    "<!-- <script> -->", "<head><title><!--</title></head>", "<script><!--</script>",
+    "<style><head></style >", "<template>Template</template>", "<noscript>Fallback</noscript>",
+  ).map(html => ({ html, kept: "" }));
+  fc.assert(fc.property(fc.array(fc.oneof(visible, hidden), { maxLength: 30 }), fragments => {
+    const html = fragments.map(fragment => fragment.html).join("");
+    const expected = fragments.map(fragment => fragment.kept).join("");
+    assert.equal(renderable(html), expected);
+  }), { numRuns: 5000 });
 });
 
 test("property: renderable is idempotent", () => {

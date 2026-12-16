@@ -26,7 +26,7 @@ This file is the brief: enough to build HTML preview from an empty folder. The f
 
 - **One mod**, `mods/html-preview/`, with `main.js`, `match.js`, `mod.json` (`{ "place": "none", "title": "HTML preview" }`) and `bin/snapshot.mjs`. No layout change.
 - **Its opener**: herdr-file-tabs' `viewerMod(file, installed)`: `html-preview` for `/\.html?$/i` when `<app home>/mods/html-preview/mod.json` exists, opening `tab.new { name, space, mod: "html-preview", props: { file, on } }` and reusing a tab of that name holding an `html-preview` pane.
-- **Shared, pure:** `match.js`: `MOD`, `MODES`, `isHtml`, `renderable(html)` (removes the hidden elements until nothing changes), `snapshotPath(id, n)`, `shownPath(file, home)`. `tests/match.test.mjs` covers them, with fast-check properties for `renderable` (outside a closed title or textarea, its output opens no hidden element or comment; without either, it matches the implementation before they were kept; idempotent; text without `<` unchanged; never longer); `tests/snapshot.test.mjs` runs `bin/snapshot.mjs` against the real Chrome. `npm test`.
+- **Shared, pure:** `match.js`: `MOD`, `MODES`, `isHtml`, `renderable(html)` (removes the hidden elements until nothing changes), `snapshotPath(id, n)`, `shownPath(file, home)`. `tests/match.test.mjs` covers them, with fast-check properties for `renderable` (generated hidden fragments are removed and visible fragments are preserved verbatim; idempotent; text without `<` unchanged; never longer); `tests/snapshot.test.mjs` runs `bin/snapshot.mjs` against the real Chrome. `npm test`.
 - Herdr functions: `props`, `exec`, `readTextFile`, `theme`, `settings`, `home`, `appHome`, `notify`; gpui-kit `image`, `TextView.html`, `EditorState`/`Editor`.
 
 ## Watch out
