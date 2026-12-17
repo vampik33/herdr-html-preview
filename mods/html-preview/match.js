@@ -15,9 +15,16 @@ export function isHtml(file) {
 const DROP = Object.fromEntries(["head", "script", "style", "template", "noscript"].map(tag =>
   [tag, new RegExp(`<${tag}(?=[\\t\\n\\f\\r />]|$)[^>]*>?[\\s\\S]*?(?:<\\/${tag}\\s*>|$)`, "iy")]));
 
+// Skip complete tags as units so a tag-shaped string in a quoted attribute is not markup.
+// A stray '<' outside quotes is not consumed: later passes may remove markup spliced there.
+const TAG = /<\/?[a-z][^\t\n\f\r />"'<=]*(?=[\t\n\f\r />])(?:[^<>"']|"[^"]*"|'[^']*')*>/.source;
+const tagAt = new RegExp(TAG, "iy");
+
 // After `open` found the start of a block in `html`, moves it past the block's closing tag.
 // A tag with no closing tag left is set to null in `ends`, so it isn't rescanned to the end.
-function skipClosed(html, open, ends, tag) {
+function skipClosed(html, open, ends, tag, start) {
+  tagAt.lastIndex = start;
+  if (tagAt.test(html)) open.lastIndex = tagAt.lastIndex;
   const end = ends[tag];
   if (!end) return;
   end.lastIndex = open.lastIndex;
@@ -27,7 +34,7 @@ function skipClosed(html, open, ends, tag) {
 
 function withoutComments(html) {
   // A comment opener inside a closed script/style/title/textarea block belongs to that block.
-  const open = /<!--|<(script|style|title|textarea)(?=[\t\n\f\r />])/gi;
+  const open = new RegExp(`(<!--)|<(script|style|title|textarea)(?=[\\t\\n\\f\\r />])|${TAG}`, "gi");
   const ends = {
     script: /<\/script\s*>/gi,
     style: /<\/style\s*>/gi,
@@ -36,10 +43,8 @@ function withoutComments(html) {
   };
   let out = "", from = 0, match;
   while ((match = open.exec(html))) {
-    if (match[1]) {
-      skipClosed(html, open, ends, match[1].toLowerCase());
-      continue;
-    }
+    if (match[2]) skipClosed(html, open, ends, match[2].toLowerCase(), match.index);
+    if (!match[1]) continue;
     out += html.slice(from, match.index);
     const end = html.indexOf("-->", open.lastIndex);
     if (end === -1) return out;
@@ -50,13 +55,14 @@ function withoutComments(html) {
 
 // Removes the DROP elements in page order, skipping a closed title or textarea whole.
 function withoutHidden(html) {
-  const open = /<(head|script|style|template|noscript|title|textarea)(?=[\t\n\f\r />]|$)/gi;
+  const open = new RegExp(`<(head|script|style|template|noscript|title|textarea)(?=[\\t\\n\\f\\r />]|$)|${TAG}`, "gi");
   const ends = { title: /<\/title\s*>/gi, textarea: /<\/textarea\s*>/gi };
   let out = "", from = 0, match;
   while ((match = open.exec(html))) {
+    if (!match[1]) continue;
     const tag = match[1].toLowerCase();
     if (tag in ends) {
-      skipClosed(html, open, ends, tag);
+      skipClosed(html, open, ends, tag, match.index);
       continue;
     }
     const drop = DROP[tag];
