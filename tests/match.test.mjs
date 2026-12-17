@@ -49,6 +49,16 @@ test("renderable keeps hidden-element tags written inside a title or textarea", 
   assert.equal(renderable("<p>a</p><textarea><script>x"), "<p>a</p><textarea>");
 });
 
+test("renderable does not let quoted tag examples hide real comments or page content", () => {
+  const body = "<p>Body</p>";
+  for (const [tag, quote] of [["textarea", '"'], ["title", "'"]]) {
+    const div = `<div data-example=${quote}<${tag}>${quote}></div>`;
+    assert.equal(renderable(div + `<!-- </${tag}><script> -->` + body), div + body);
+    const text = `<${tag} data-example=${quote}</${tag}>${quote}><!-- <script></${tag}>`;
+    assert.equal(renderable(text + body), text + body);
+  }
+});
+
 test("renderable ignores apparent script and style tags in a real comment", () => {
   assert.equal(renderable("<!-- <script> <style> --><p>Body</p>"), "<p>Body</p>");
 });
