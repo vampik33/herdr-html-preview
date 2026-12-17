@@ -97,12 +97,18 @@ test("property: renderable removes hidden fragments and preserves visible ones v
   const visible = fc.constantFrom(
     "<p>Body</p>", "<head-banner>Example</head-banner>",
     "<title><!-- <head></title>", "<TEXTAREA><script></TEXTAREA>",
+    // Tag-shaped strings in quoted attribute values are not markup.
+    '<div data-example="<textarea>"></div>', "<div data-example='<title>'></div>",
+    '<p title="<!--">Quoted comment</p>', "<span data-x='</style><script>'>Quoted script</span>",
+    '<textarea data-x="</textarea>"><!-- <script></textarea>',
   ).map(html => ({ html, kept: html }));
+  // Text without '<' opens no tag, wherever it lands.
+  const text = fc.string().map(s => s.replaceAll("<", "")).map(html => ({ html, kept: html }));
   const hidden = fc.constantFrom(
     "<!-- <script> -->", "<head><title><!--</title></head>", "<script><!--</script>",
     "<style><head></style >", "<template>Template</template>", "<noscript>Fallback</noscript>",
   ).map(html => ({ html, kept: "" }));
-  fc.assert(fc.property(fc.array(fc.oneof(visible, hidden), { maxLength: 30 }), fragments => {
+  fc.assert(fc.property(fc.array(fc.oneof(visible, hidden, text), { maxLength: 30 }), fragments => {
     const html = fragments.map(fragment => fragment.html).join("");
     const expected = fragments.map(fragment => fragment.kept).join("");
     assert.equal(renderable(html), expected);
