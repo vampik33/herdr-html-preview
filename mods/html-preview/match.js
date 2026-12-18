@@ -17,14 +17,43 @@ const DROP = Object.fromEntries(["head", "script", "style", "template", "noscrip
 
 // Skip complete tags as units so a tag-shaped string in a quoted attribute is not markup.
 // A stray '<' outside quotes is not consumed: later passes may remove markup spliced there.
-const TAG = /<\/?[a-z][^\t\n\f\r />"'<=]*(?=[\t\n\f\r />])(?:[^<>"']|"[^"]*"|'[^']*')*>/.source;
-const tagAt = new RegExp(TAG, "iy");
+const TAG_START = /<\/?[a-z][^\t\n\f\r />"'<=]*(?=[\t\n\f\r />])/.source;
+const tagAt = new RegExp(TAG_START, "iy");
+const attrAt = /([\t\n\f\r /]+)|=?[^\t\n\f\r /<>=]+|=/y;
+const assignAt = /[\t\n\f\r ]*=[\t\n\f\r ]*/y;
+const unquotedAt = /[^\t\n\f\r <>]*/y;
+
+function tagEnd(html, afterName) {
+  let i = afterName;
+  while (html[i] !== ">") {
+    attrAt.lastIndex = i;
+    const attr = attrAt.exec(html);
+    if (!attr) return afterName;
+    i = attrAt.lastIndex;
+    if (attr[1]) continue; // Whitespace or slash, not an attribute name.
+    assignAt.lastIndex = i;
+    if (!assignAt.test(html)) continue;
+    i = assignAt.lastIndex;
+    const quote = html[i];
+    if (quote === '"' || quote === "'") {
+      const end = html.indexOf(quote, i + 1);
+      if (end === -1) return afterName;
+      i = end + 1;
+    } else {
+      // A quote after the first character is part of the unquoted value.
+      unquotedAt.lastIndex = i;
+      unquotedAt.test(html);
+      i = unquotedAt.lastIndex;
+    }
+  }
+  return i + 1;
+}
 
 // After `open` found the start of a block in `html`, moves it past the block's closing tag.
 // A tag with no closing tag left is set to null in `ends`, so it isn't rescanned to the end.
 function skipClosed(html, open, ends, tag, start) {
   tagAt.lastIndex = start;
-  if (tagAt.test(html)) open.lastIndex = tagAt.lastIndex;
+  if (tagAt.test(html)) open.lastIndex = tagEnd(html, tagAt.lastIndex);
   const end = ends[tag];
   if (!end) return;
   end.lastIndex = open.lastIndex;
@@ -34,7 +63,7 @@ function skipClosed(html, open, ends, tag, start) {
 
 function withoutComments(html) {
   // A comment opener inside a closed script/style/title/textarea block belongs to that block.
-  const open = new RegExp(`(<!--)|<(script|style|title|textarea)(?=[\\t\\n\\f\\r />])|${TAG}`, "gi");
+  const open = new RegExp(`(<!--)|<(script|style|title|textarea)(?=[\\t\\n\\f\\r />])|${TAG_START}`, "gi");
   const ends = {
     script: /<\/script\s*>/gi,
     style: /<\/style\s*>/gi,
@@ -44,6 +73,7 @@ function withoutComments(html) {
   let out = "", from = 0, match;
   while ((match = open.exec(html))) {
     if (match[2]) skipClosed(html, open, ends, match[2].toLowerCase(), match.index);
+    else if (!match[1]) open.lastIndex = tagEnd(html, open.lastIndex);
     if (!match[1]) continue;
     out += html.slice(from, match.index);
     const end = html.indexOf("-->", open.lastIndex);
@@ -55,11 +85,14 @@ function withoutComments(html) {
 
 // Removes the DROP elements in page order, skipping a closed title or textarea whole.
 function withoutHidden(html) {
-  const open = new RegExp(`<(head|script|style|template|noscript|title|textarea)(?=[\\t\\n\\f\\r />]|$)|${TAG}`, "gi");
+  const open = new RegExp(`<(head|script|style|template|noscript|title|textarea)(?=[\\t\\n\\f\\r />]|$)|${TAG_START}`, "gi");
   const ends = { title: /<\/title\s*>/gi, textarea: /<\/textarea\s*>/gi };
   let out = "", from = 0, match;
   while ((match = open.exec(html))) {
-    if (!match[1]) continue;
+    if (!match[1]) {
+      open.lastIndex = tagEnd(html, open.lastIndex);
+      continue;
+    }
     const tag = match[1].toLowerCase();
     if (tag in ends) {
       skipClosed(html, open, ends, tag, match.index);
