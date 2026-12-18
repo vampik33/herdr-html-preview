@@ -111,6 +111,8 @@ test("property: renderable removes hidden fragments and preserves visible ones v
     '<div data-example="<textarea>"></div>', "<div data-example='<title>'></div>",
     '<p title="<!--">Quoted comment</p>', "<span data-x='</style><script>'>Quoted script</span>",
     '<textarea data-x="</textarea>"><!-- <script></textarea>',
+    // A quote inside an unquoted value is part of the value, not a delimiter.
+    "<p data-name=O'Reilly>One</p>", '<textarea data-name=D"Angelo>Two</textarea>',
   ).map(html => ({ html, kept: html }));
   // Text without '<' opens no tag, wherever it lands.
   const text = fc.string().map(s => s.replaceAll("<", "")).map(html => ({ html, kept: html }));
