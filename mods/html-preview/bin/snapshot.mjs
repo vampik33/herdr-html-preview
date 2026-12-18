@@ -36,10 +36,14 @@ setTimeout(() => done(`Timed out after ${TIMEOUT_MS / 1000} s`), TIMEOUT_MS).unr
 
 const pause = ms => new Promise(r => setTimeout(r, ms));
 async function port() {
-  // Chrome writes the port it picked here once it listens.
+  // Chrome writes the port it picked here once it listens. The file can be read before Chrome
+  // has finished writing it, so wait for the whole port line.
   for (;;) {
     if (exited) throw new Error(`${chrome} exited before it started`);
-    try { return readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch {}
+    try {
+      const line = /^(\d+)\n/.exec(readFileSync(join(profile, "DevToolsActivePort"), "utf8"));
+      if (line) return line[1];
+    } catch {}
     await pause(50);
   }
 }

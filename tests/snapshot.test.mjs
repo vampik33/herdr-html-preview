@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +34,26 @@ test("cuts a page taller than 16000 px and says so", { skip: !chrome }, () => {
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), { width: 1280, height: 16000, cut: true });
   assert.deepEqual(size(join(dir, "out.png")), [1280, 16000]);
+});
+
+test("waits for Chrome to finish writing its DevTools port", { skip: !chrome }, () => {
+  // A fake google-chrome, first on PATH, leaves a half-written port file before the real one starts.
+  const real = spawnSync("sh", ["-c", "command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser"], { encoding: "utf8" }).stdout.trim();
+  for (const partial of ["", "9"]) {
+    const dir = scratch(), bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "google-chrome"), `#!/bin/sh
+for a; do case $a in --user-data-dir=*) d=\${a#--user-data-dir=};; esac; done
+printf %s '${partial}' > "$d/DevToolsActivePort"
+sleep 0.5
+exec '${real}' "$@"
+`, { mode: 0o755 });
+    writeFileSync(join(dir, "page.html"), '<body style="margin:0"><div style="height:1500px"></div>');
+    const r = spawnSync(process.execPath, [SNAPSHOT, join(dir, "page.html"), join(dir, "out.png"), "400"],
+      { encoding: "utf8", timeout: 40000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    assert.equal(r.status, 0, `partial ${JSON.stringify(partial)}: ${r.stderr}`);
+    assert.deepEqual(JSON.parse(r.stdout), { width: 400, height: 1500, cut: false });
+  }
 });
 
 test("a missing file fails with a message and writes no image", { skip: !chrome }, () => {
